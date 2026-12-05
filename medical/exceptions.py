@@ -1,54 +1,35 @@
 """
-Custom exceptions  (Unit 8.2: Exception Handling - custom exceptions)
-
-Every error in the project is a child of MedicalError, so the UI can catch
-all of them with one `except MedicalError as e:` block.
+Custom exceptions. All are children of MedicalError, so the UI can catch
+every expected problem with one `except MedicalError as e:` and show e.message.
 """
 
 
 class MedicalError(Exception):
-    """Base class for all errors in this project."""
-
     def __init__(self, message="Something went wrong"):
         self.message = message
-        super().__init__(self.message)
+        super().__init__(message)
 
 
-# ----- Input / validation errors -----
-class InvalidNameError(MedicalError):
+class ValidationError(MedicalError):
+    """Wrong user input (name, phone, age, email ...)."""
+
+
+class NotFoundError(MedicalError):
+    """A record does not exist."""
+
+
+class DuplicateError(MedicalError):
+    """The record already exists."""
+
+
+class AuthError(MedicalError):
+    """Wrong login, blocked account, expired session."""
+
+
+class PermissionDeniedError(MedicalError):
     pass
 
 
-class InvalidAgeError(MedicalError):
-    def __init__(self, age):
-        super().__init__(f"Invalid age: {age}. Age must be between 0 and 120.")
-
-
-class InvalidPhoneError(MedicalError):
-    def __init__(self, phone):
-        super().__init__(f"Invalid phone: '{phone}'. Phone must be exactly 10 digits.")
-
-
-class InvalidBloodGroupError(MedicalError):
-    pass
-
-
-# ----- Record errors -----
-class PatientNotFoundError(MedicalError):
-    def __init__(self, patient_id):
-        super().__init__(f"Patient '{patient_id}' not found.")
-
-
-class DoctorNotFoundError(MedicalError):
-    def __init__(self, doctor_id):
-        super().__init__(f"Doctor '{doctor_id}' not found.")
-
-
-class DuplicatePatientError(MedicalError):
-    pass
-
-
-# ----- Appointment errors -----
 class SlotNotAvailableError(MedicalError):
     pass
 
@@ -57,23 +38,14 @@ class DoctorNotAvailableError(MedicalError):
     pass
 
 
-# ----- Pharmacy errors -----
 class OutOfStockError(MedicalError):
     def __init__(self, medicine, available, asked):
-        super().__init__(
-            f"Not enough stock for {medicine}: available {available}, asked {asked}."
-        )
+        super().__init__(f"Not enough stock for {medicine}: available {available}, "
+                         f"needed {asked}.")
 
 
 class MedicineExpiredError(MedicalError):
-    def __init__(self, medicine):
-        super().__init__(f"{medicine} is expired and cannot be sold.")
-
-
-# ----- Login / system errors -----
-class InvalidLoginError(MedicalError):
-    def __init__(self):
-        super().__init__("Wrong username or password.")
+    pass
 
 
 class DatabaseError(MedicalError):

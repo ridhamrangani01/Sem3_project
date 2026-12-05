@@ -1,6 +1,0 @@
-# Sample file for "Patients > Import from file"   (all data is fake)
-# name,age,gender,phone,blood_group,address
-Rahul Shah,25,Male,9876500001,B+,Ahmedabad
-Priya Patel,32,Female,9876500002,O+,Surat
-Mohan Desai,67,Male,9876500003,A-,Vadodara
-Bad Line Without Enough Fields,20

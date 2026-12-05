@@ -1,0 +1,7 @@
+# Nidaan brand colours (light mode). Dark mode colours are set in medical/branding.py.
+[theme]
+base = "light"
+primaryColor = "#7A1F3D"
+backgroundColor = "#FBF6EE"
+secondaryBackgroundColor = "#F3E7D8"
+textColor = "#2B1A1F"

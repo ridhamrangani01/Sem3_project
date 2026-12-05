@@ -8,5 +8,5 @@ Other files can use it in two ways:
     from medical.models import Patient   # from...import -> use Patient directly
 """
 
-APP_NAME = "Medical Management System"
+APP_NAME = "Nidaan — Hospital Management System"
 VERSION = "1.0"

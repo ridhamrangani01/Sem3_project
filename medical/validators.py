@@ -1,80 +1,94 @@
 """
-Input checks using string methods  (Unit 4.1)
-
-Each function returns the cleaned value or raises a custom exception.
+Input checks. Each function returns the cleaned value or raises ValidationError.
 """
 
 import string
 
-from medical.exceptions import (InvalidAgeError, InvalidBloodGroupError,
-                                InvalidNameError, InvalidPhoneError, MedicalError)
-from medical.utils import VALID_BLOOD_GROUPS
+from medical.exceptions import ValidationError
+from medical.utils import VALID_BLOOD_GROUPS, today
 
 
-def clean_name(name):
-    """'  rahul   shah ' -> 'Rahul Shah'"""
-    name = name.strip()
+def clean_name(name, field="Name"):
+    name = (name or "").strip()
     if len(name) < 2:
-        raise InvalidNameError("Name must have at least 2 letters.")
-
-    words = name.split()
-    for word in words:
-        if not word.isalpha():
-            raise InvalidNameError(f"Name can only contain letters: '{word}'")
-
-    return " ".join([w.capitalize() for w in words])
+        raise ValidationError(f"{field} must have at least 2 letters.")
+    for word in name.split():
+        if not word.replace(".", "").replace("'", "").isalpha():
+            raise ValidationError(f"{field} can only contain letters: '{word}'")
+    return " ".join(w.capitalize() for w in name.split())
 
 
-def validate_age(age):
-    age = int(age)                         # typecasting
-    if age < 0 or age > 120:               # logical operator
-        raise InvalidAgeError(age)
-    return age
-
-
-def validate_phone(phone):
-    phone = phone.strip()
+def validate_phone(phone, required=True):
+    phone = (phone or "").strip()
+    if phone == "" and not required:
+        return ""
     if not (phone.isnumeric() and len(phone) == 10):
-        raise InvalidPhoneError(phone)
+        raise ValidationError(f"Phone must be exactly 10 digits (got '{phone}').")
     return phone
 
 
+def validate_email(email, required=False):
+    email = (email or "").strip().lower()
+    if email == "" and not required:
+        return ""
+    if (email.count("@") != 1 or "." not in email.split("@")[1]
+            or " " in email or email.startswith("@")):
+        raise ValidationError(f"Invalid email address: '{email}'")
+    return email
+
+
+def validate_dob(dob):
+    if dob is None or dob > today():
+        raise ValidationError("Date of birth cannot be in the future.")
+    if today().year - dob.year > 120:
+        raise ValidationError("Please check the date of birth.")
+    return dob
+
+
 def validate_blood_group(group):
-    group = group.strip().upper()
-    if group not in VALID_BLOOD_GROUPS:    # membership operator
-        raise InvalidBloodGroupError(f"Invalid blood group: {group}")
+    group = (group or "").strip().upper()
+    if group not in VALID_BLOOD_GROUPS:
+        raise ValidationError(f"Invalid blood group: {group}")
     return group
 
 
 def validate_username(username):
-    username = username.strip().lower()
-    if not username.isalnum():
-        raise MedicalError("Username can only have letters and numbers.")
+    username = (username or "").strip().lower()
+    if len(username) < 3 or not username.replace("_", "").replace(".", "").isalnum():
+        raise ValidationError("Username: at least 3 characters; letters, numbers, "
+                              "'.' and '_' only.")
     return username
 
 
-def password_strength(password):
-    """Return 'Weak', 'Medium' or 'Strong'  (if-elif-else, islower/isupper)."""
-    has_lower = has_upper = has_digit = False
-    for ch in password:
-        if ch.islower():
-            has_lower = True
-        elif ch.isupper():
-            has_upper = True
-        elif ch.isnumeric():
-            has_digit = True
+def validate_password(password):
+    """At least 6 characters with a letter and a number."""
+    if len(password or "") < 6:
+        raise ValidationError("Password must have at least 6 characters.")
+    if not any(c.isalpha() for c in password) or not any(c.isdigit() for c in password):
+        raise ValidationError("Password must contain letters and numbers.")
+    return password
 
-    score = has_lower + has_upper + has_digit   # True counts as 1
-    if len(password) < 6 or score == 1:
+
+def password_strength(password):
+    has_lower = any(c.islower() for c in password)
+    has_upper = any(c.isupper() for c in password)
+    has_digit = any(c.isdigit() for c in password)
+    has_symbol = any(c in string.punctuation for c in password)
+    score = has_lower + has_upper + has_digit + has_symbol
+    if len(password) < 6 or score <= 1:
         return "Weak"
-    elif score == 2:
+    elif score == 2 or len(password) < 8:
         return "Medium"
-    else:
-        return "Strong"
+    return "Strong"
+
+
+def positive_number(value, field, allow_zero=False):
+    value = float(value)
+    if value < 0 or (value == 0 and not allow_zero):
+        raise ValidationError(f"{field} must be greater than 0.")
+    return value
 
 
 def clean_search_text(text):
-    """Remove punctuation and extra spaces: ' Rahul, Shah!! ' -> 'rahul shah'
-    (Unit 4.1: removing punctuation using translate())"""
     table = str.maketrans("", "", string.punctuation)
-    return " ".join(text.translate(table).lower().split())
+    return " ".join((text or "").translate(table).lower().split())

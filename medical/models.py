@@ -1,42 +1,36 @@
 """
-All classes of the project  (Unit 8: OOP, Unit 9: Inheritance, Polymorphism)
+Classes of the project (OOP).
 
-Class diagram
--------------
-    Person (abstract)                 MedicalItem (abstract)
-     ├── Patient                       └── Medicine
+    Person (abstract)               MedicalItem (abstract)
+     ├── Patient                     └── Medicine (one batch)
      └── Staff
           └── Doctor        <- multilevel inheritance
 
-    User          <- encapsulation (private password)
-    Appointment, Prescription, Bill
+    User          <- encapsulation: the password hash is private
+    Invoice       <- calculates subtotal / discount / tax / total, overloads +
+    PrescriptionItem
 """
 
 from abc import ABC, abstractmethod
-from datetime import date
+from datetime import date, timedelta
 
-from medical.utils import (LOW_STOCK_LIMIT, ROOM_CHARGE_PER_DAY, mask_phone,
-                           senior_discount, weekday_name)
+from medical import security
+from medical.utils import (EXPIRY_ALERT_DAYS, age_from_dob, doses_per_day,
+                           make_slots, mask_phone, weekday_name)
 
 
 # =====================================================================
-#  PERSON  ->  PATIENT,  PERSON -> STAFF -> DOCTOR
+#  People
 # =====================================================================
 class Person(ABC):
-    """Abstract base class. You cannot create a Person object directly."""
-
-    count = 0  # class variable: shared by all objects
-
-    def __init__(self, name, age=0, gender="", phone=""):
-        self.name = name          # instance variables
-        self.age = age
-        self.gender = gender
-        self.phone = phone
-        Person.count += 1
+    def __init__(self, name, phone="", email=""):
+        self.name = name
+        self.phone = phone or ""
+        self.email = email or ""
 
     @abstractmethod
     def get_role(self):
-        pass                      # child classes MUST write this method
+        pass
 
     def display_info(self):
         return f"{self.name} ({self.get_role()})"
@@ -46,26 +40,27 @@ class Person(ABC):
 
 
 class Patient(Person):
-    """Single inheritance: Person -> Patient"""
-
-    count = 0
-
-    def __init__(self, patient_id, name, age, gender, phone, blood_group,
-                 address="", created_on=None):
-        super().__init__(name, age, gender, phone)
+    def __init__(self, patient_id, name, dob, gender, phone, blood_group, email="",
+                 allergies="", emergency_name="", emergency_phone="", address="",
+                 user_id=None, created_at=None):
+        super().__init__(name, phone, email)
         self.patient_id = patient_id
+        self.dob = dob
+        self.gender = gender
         self.blood_group = blood_group
-        self.address = address
-        self.created_on = created_on or date.today()
-        Patient.count += 1
+        self.allergies = allergies or ""
+        self.emergency_name = emergency_name or ""
+        self.emergency_phone = emergency_phone or ""
+        self.address = address or ""
+        self.user_id = user_id
+        self.created_at = created_at
 
     def get_role(self):
         return "Patient"
 
-    # Overriding: same method name as Person, different output
-    def display_info(self):
-        return (f"{self.patient_id} | {self.name} | {self.age} yrs | "
-                f"{self.gender} | {self.blood_group} | {mask_phone(self.phone)}")
+    @property
+    def age(self):
+        return age_from_dob(self.dob)
 
     def age_group(self):
         if self.age < 13:
@@ -74,42 +69,36 @@ class Patient(Person):
             return "Teen"
         elif self.age < 60:
             return "Adult"
-        else:
-            return "Senior"
+        return "Senior"
 
-    # Operator overloading:  patient1 == patient2  -> same phone = same person
+    def display_info(self):
+        return f"{self.patient_id} - {self.name} ({self.age} yrs, {self.gender})"
+
     def __eq__(self, other):
-        if not isinstance(other, Patient):
-            return False
-        return self.phone == other.phone
+        """Same phone + same name + same DOB -> same person."""
+        return (isinstance(other, Patient) and self.phone == other.phone
+                and self.name.lower() == other.name.lower() and self.dob == other.dob)
 
     def __hash__(self):
-        return hash(self.phone)
+        return hash((self.phone, self.name.lower(), self.dob))
 
-    def to_tuple(self):
-        """For INSERT queries."""
-        return (self.patient_id, self.name, self.age, self.gender, self.phone,
-                self.blood_group, self.address, self.created_on)
-
-    def to_dict(self):
-        return {"ID": self.patient_id, "Name": self.name, "Age": self.age,
-                "Gender": self.gender, "Phone": self.phone,
-                "Blood Group": self.blood_group, "Address": self.address,
-                "Registered": str(self.created_on)}
+    def to_dict(self, hide_phone=False):
+        return {"Patient ID": self.patient_id, "Name": self.name, "Age": self.age,
+                "Gender": self.gender, "Blood": self.blood_group,
+                "Phone": mask_phone(self.phone) if hide_phone else self.phone,
+                "Email": self.email, "Allergies": self.allergies or "-"}
 
     @classmethod
-    def from_row(cls, row):
-        """Make a Patient object from a database row (dictionary)."""
-        return cls(row["patient_id"], row["name"], row["age"], row["gender"],
-                   row["phone"], row["blood_group"], row.get("address", ""),
-                   row.get("created_on"))
+    def from_row(cls, r):
+        return cls(r["patient_id"], r["name"], r["dob"], r["gender"], r["phone"],
+                   r["blood_group"], r.get("email"), r.get("allergies"),
+                   r.get("emergency_name"), r.get("emergency_phone"),
+                   r.get("address"), r.get("user_id"), r.get("created_at"))
 
 
 class Staff(Person):
-    """Middle class of the multilevel chain: Person -> Staff -> Doctor"""
-
-    def __init__(self, staff_id, name, phone="", department="General"):
-        super().__init__(name, phone=phone)
+    def __init__(self, staff_id, name, phone="", email="", department=""):
+        super().__init__(name, phone, email)
         self.staff_id = staff_id
         self.department = department
 
@@ -118,70 +107,91 @@ class Staff(Person):
 
 
 class Doctor(Staff):
-    """Multilevel inheritance: Person -> Staff -> Doctor"""
-
-    def __init__(self, doctor_id, name, specialization, fee, available_days,
-                 phone=""):
-        super().__init__(doctor_id, name, phone, department=specialization)
+    def __init__(self, doctor_id, name, dept_id, department, fee, working_days,
+                 start_time="09:00", end_time="13:00", slot_minutes=15,
+                 qualification="", phone="", email="", user_id=None,
+                 signature_path=None, is_active=1):
+        super().__init__(doctor_id, name, phone, email, department)
         self.doctor_id = doctor_id
-        self.specialization = specialization
+        self.dept_id = dept_id
         self.fee = float(fee)
-        # "Mon,Tue,Wed" -> ["Mon", "Tue", "Wed"]
-        if isinstance(available_days, str):
-            available_days = [d.strip() for d in available_days.split(",") if d.strip()]
-        self.available_days = available_days
+        if isinstance(working_days, str):
+            working_days = [d.strip() for d in working_days.split(",") if d.strip()]
+        self.working_days = list(working_days)
+        self.start_time = start_time
+        self.end_time = end_time
+        self.slot_minutes = int(slot_minutes)
+        self.qualification = qualification or ""
+        self.user_id = user_id
+        self.signature_path = signature_path
+        self.is_active = bool(is_active)
 
     def get_role(self):
         return "Doctor"
 
-    def display_info(self):                      # overriding
-        return f"Dr. {self.name} - {self.specialization} (Fee: Rs. {self.fee:.0f})"
+    def display_info(self):
+        return f"Dr. {self.name} - {self.department}"
 
-    def is_available_on(self, day):
-        return weekday_name(day) in self.available_days
+    def works_on(self, day):
+        return weekday_name(day) in self.working_days
 
-    def days_as_text(self):
-        return ",".join(self.available_days)
+    def all_slots(self):
+        return make_slots(self.start_time, self.end_time, self.slot_minutes)
+
+    def days_text(self):
+        return ",".join(self.working_days)
 
     def to_dict(self):
-        return {"ID": self.doctor_id, "Name": self.name,
-                "Specialization": self.specialization, "Fee": self.fee,
-                "Phone": self.phone, "Days": self.days_as_text()}
+        return {"Doctor ID": self.doctor_id, "Name": f"Dr. {self.name}",
+                "Department": self.department, "Qualification": self.qualification,
+                "Fee": self.fee, "Days": self.days_text(),
+                "Timing": f"{self.start_time}-{self.end_time}",
+                "Slot (min)": self.slot_minutes,
+                "Active": "Yes" if self.is_active else "No"}
 
     @classmethod
-    def from_row(cls, row):
-        return cls(row["doctor_id"], row["name"], row["specialization"],
-                   row["fee"], row["available_days"], row.get("phone", ""))
+    def from_row(cls, r):
+        return cls(r["doctor_id"], r["name"], r["dept_id"], r.get("department", ""),
+                   r["fee"], r["working_days"], r["start_time"], r["end_time"],
+                   r["slot_minutes"], r.get("qualification"), r.get("phone"),
+                   r.get("email"), r.get("user_id"), r.get("signature_path"),
+                   r.get("is_active", 1))
 
 
 # =====================================================================
-#  USER  (Encapsulation)
+#  Login user (encapsulation)
 # =====================================================================
 class User:
-    """Password is PRIVATE (double underscore) so it cannot be read from outside."""
-
-    def __init__(self, username, password, role, doctor_id=None):
+    def __init__(self, user_id, username, password_hash, role, full_name, email="",
+                 phone="", is_active=1, must_change_password=0):
+        self.user_id = user_id
         self.username = username
-        self.__password = password        # private attribute
+        self.__password_hash = password_hash       # private
         self.role = role
-        self.doctor_id = doctor_id
+        self.full_name = full_name
+        self.email = email or ""
+        self.phone = phone or ""
+        self.is_active = bool(is_active)
+        self.must_change_password = bool(must_change_password)
+        self.doctor_id = None       # filled for doctors
+        self.patient_id = None      # filled for patients
+        self.permissions = set()
 
     def check_password(self, password):
-        return self.__password == password
+        return security.verify_password(password, self.__password_hash)
 
-    def can_access(self, page):
-        allowed = {
-            "admin": {"Dashboard", "Patients", "Doctors", "Appointments",
-                      "Pharmacy", "Prescriptions", "Billing", "Reports", "Settings"},
-            "doctor": {"Dashboard", "Patients", "Appointments", "Prescriptions"},
-            "receptionist": {"Dashboard", "Patients", "Appointments", "Pharmacy",
-                             "Billing"},
-        }
-        return page in allowed.get(self.role, set())
+    def can(self, permission):
+        return permission in self.permissions
+
+    @classmethod
+    def from_row(cls, r):
+        return cls(r["user_id"], r["username"], r["password_hash"], r["role"],
+                   r["full_name"], r.get("email"), r.get("phone"), r["is_active"],
+                   r["must_change_password"])
 
 
 # =====================================================================
-#  MEDICAL ITEM -> MEDICINE
+#  Pharmacy
 # =====================================================================
 class MedicalItem(ABC):
     def __init__(self, item_id, name, price):
@@ -195,160 +205,97 @@ class MedicalItem(ABC):
 
 
 class Medicine(MedicalItem):
-    def __init__(self, med_id, name, category, price, quantity, expiry_date):
+    """One batch of a medicine."""
+
+    def __init__(self, med_id, name, category, batch_no, expiry_date, quantity, price,
+                 reorder_level=20, supplier_id=None, supplier=""):
         super().__init__(med_id, name, price)
         self.category = category
-        self.quantity = int(quantity)
+        self.batch_no = batch_no
         self.expiry_date = expiry_date
+        self.quantity = int(quantity)
+        self.reorder_level = int(reorder_level)
+        self.supplier_id = supplier_id
+        self.supplier = supplier or ""
 
-    def get_price(self, quantity=1):              # implements abstract method
+    def get_price(self, quantity=1):
         return round(self.price * quantity, 2)
 
     def is_expired(self):
         return self.expiry_date < date.today()
 
+    def expires_soon(self, days=EXPIRY_ALERT_DAYS):
+        return not self.is_expired() and self.expiry_date <= date.today() + timedelta(days=days)
+
     def is_low_stock(self):
-        return self.quantity < LOW_STOCK_LIMIT
+        return self.quantity <= self.reorder_level
 
-    def __lt__(self, other):                      # overloading <  (sort by price)
-        return self.price < other.price
+    def status(self):
+        if self.is_expired():
+            return "Expired"
+        if self.quantity == 0:
+            return "Out of stock"
+        if self.expires_soon():
+            return "Expiring soon"
+        if self.is_low_stock():
+            return "Low stock"
+        return "OK"
 
-    def __str__(self):
-        return f"{self.name} ({self.category}) - Rs. {self.price:.2f}"
+    def __lt__(self, other):            # sort by expiry: first-expiry-first-out
+        return self.expiry_date < other.expiry_date
 
     def to_dict(self):
-        status = "Expired" if self.is_expired() else ("Low" if self.is_low_stock() else "OK")
-        return {"ID": self.item_id, "Name": self.name, "Category": self.category,
-                "Price": self.price, "Qty": self.quantity,
-                "Expiry": str(self.expiry_date), "Status": status}
+        return {"ID": self.item_id, "Medicine": self.name, "Category": self.category,
+                "Batch": self.batch_no, "Expiry": str(self.expiry_date),
+                "Qty": self.quantity, "Price": self.price,
+                "Reorder at": self.reorder_level, "Supplier": self.supplier,
+                "Status": self.status()}
 
     @classmethod
-    def from_row(cls, row):
-        return cls(row["med_id"], row["name"], row["category"], row["price"],
-                   row["quantity"], row["expiry_date"])
+    def from_row(cls, r):
+        return cls(r["med_id"], r["name"], r["category"], r["batch_no"],
+                   r["expiry_date"], r["quantity"], r["price"], r["reorder_level"],
+                   r.get("supplier_id"), r.get("supplier"))
+
+
+class PrescriptionItem:
+    def __init__(self, medicine_name, dosage, duration_days, instructions=""):
+        self.medicine_name = medicine_name
+        self.dosage = dosage
+        self.duration_days = int(duration_days)
+        self.instructions = instructions or ""
+
+    @property
+    def quantity(self):
+        return max(1, doses_per_day(self.dosage) * self.duration_days)
+
+    def to_tuple(self):
+        return (self.medicine_name, self.dosage, self.duration_days, self.quantity,
+                self.instructions)
 
 
 # =====================================================================
-#  APPOINTMENT
+#  Billing
 # =====================================================================
-class Appointment:
-    def __init__(self, appt_id, patient_id, doctor_id, appt_date, time_slot,
-                 status="Booked"):
-        self.appt_id = appt_id
-        self.patient_id = patient_id
-        self.doctor_id = doctor_id
-        self.appt_date = appt_date
-        self.time_slot = time_slot
-        self.status = status
+class Invoice:
+    def __init__(self, invoice_type, items=None, discount=0, tax_percent=0):
+        self.invoice_type = invoice_type
+        self.items = list(items or [])   # (description, quantity, unit_price, med_id)
+        self.discount = float(discount or 0)
+        self.tax_percent = float(tax_percent or 0)
 
-    def sort_key(self):
-        """Tuples are compared item by item: first date, then time (Unit 4.2)."""
-        return (self.appt_date, self.time_slot)
-
-    def __lt__(self, other):
-        return self.sort_key() < other.sort_key()
-
-    def __str__(self):
-        return f"#{self.appt_id} {self.appt_date} {self.time_slot} [{self.status}]"
-
-
-# =====================================================================
-#  PRESCRIPTION
-# =====================================================================
-class Prescription:
-    def __init__(self, patient, doctor, notes=""):
-        self.patient = patient
-        self.doctor = doctor
-        self.notes = notes
-        self.medicines = []          # list of (name, dosage, days)
-        self.created_on = date.today()
-
-    def add_medicines(self, *medicines):
-        """Variable-length arguments (*args). Each item: (name, dosage, days)."""
-        for med in medicines:
-            self.medicines.append(med)
-
-    def remove_medicine(self, name):
-        for med in self.medicines:
-            if med[0] == name:
-                self.medicines.remove(med)
-                break
-
-    def to_lines(self):
-        """Lines of text to write into the .txt file (used with writelines)."""
-        lines = [
-            "=" * 50 + "\n",
-            "PRESCRIPTION".center(50) + "\n",
-            "=" * 50 + "\n",
-            f"Date    : {self.created_on}\n",
-            f"Patient : {self.patient.name} ({self.patient.patient_id}), "
-            f"{self.patient.age} yrs, {self.patient.gender}\n",
-            f"Doctor  : {self.doctor.display_info()}\n",
-            "-" * 50 + "\n",
-            "Medicines:\n",
-        ]
-        for i, (name, dosage, days) in enumerate(self.medicines, start=1):
-            lines.append(f"  {i}. {name:<20} {dosage:<12} {days} days\n")
-        lines.append("-" * 50 + "\n")
-        lines.append(f"Notes: {self.notes}\n")
-        return lines
-
-
-# =====================================================================
-#  BILL
-# =====================================================================
-class Bill:
-    def __init__(self, patient, doctor_fee=0, medicine_cost=0, room_days=0,
-                 items=None):
-        self.patient = patient
-        self.doctor_fee = float(doctor_fee)
-        self.medicine_cost = float(medicine_cost)
-        self.room_days = room_days
-        self.items = items or []     # list of (description, amount)
-        self.bill_date = date.today()
+    def add_item(self, description, quantity, unit_price, med_id=None):
+        self.items.append((description, int(quantity), float(unit_price), med_id))
 
     def calculate(self):
-        """Nested function example (Unit 3.3)."""
+        subtotal = round(sum(q * p for _, q, p, _ in self.items), 2)
+        discount = min(self.discount, subtotal)
+        taxable = subtotal - discount
+        tax = round(taxable * self.tax_percent / 100, 2)
+        return {"subtotal": subtotal, "discount": round(discount, 2),
+                "tax_percent": self.tax_percent, "tax_amount": tax,
+                "total": round(taxable + tax, 2)}
 
-        def room_charges():
-            return self.room_days * ROOM_CHARGE_PER_DAY
-
-        subtotal = self.doctor_fee + self.medicine_cost + room_charges()
-        discount = senior_discount(subtotal, self.patient.age)
-        total = subtotal - discount
-        return {"doctor_fee": self.doctor_fee, "medicine_cost": self.medicine_cost,
-                "room_charges": room_charges(), "subtotal": subtotal,
-                "discount": discount, "total": round(total, 2)}
-
-    # Overloading +  : bill1 + bill2 -> one combined bill for the same patient
     def __add__(self, other):
-        return Bill(self.patient,
-                    self.doctor_fee + other.doctor_fee,
-                    self.medicine_cost + other.medicine_cost,
-                    self.room_days + other.room_days,
-                    self.items + other.items)
-
-    def to_lines(self, hospital_name):
-        c = self.calculate()
-        lines = [
-            "=" * 50 + "\n",
-            hospital_name.upper().center(50) + "\n",
-            "BILL / INVOICE".center(50) + "\n",
-            "=" * 50 + "\n",
-            f"Date    : {self.bill_date}\n",
-            f"Patient : {self.patient.name} ({self.patient.patient_id})\n",
-            "-" * 50 + "\n",
-        ]
-        for desc, amount in self.items:
-            lines.append(f"  {desc:<35} {amount:>10.2f}\n")
-        lines += [
-            "-" * 50 + "\n",
-            f"  {'Doctor fee':<35} {c['doctor_fee']:>10.2f}\n",
-            f"  {'Medicines':<35} {c['medicine_cost']:>10.2f}\n",
-            f"  {'Room charges':<35} {c['room_charges']:>10.2f}\n",
-            f"  {'Senior discount':<35} {-c['discount']:>10.2f}\n",
-            "=" * 50 + "\n",
-            f"  {'TOTAL':<35} {c['total']:>10.2f}\n",
-            "=" * 50 + "\n",
-        ]
-        return lines
+        return Invoice(self.invoice_type, self.items + other.items,
+                       self.discount + other.discount, self.tax_percent)

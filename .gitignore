@@ -4,12 +4,13 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 
-# Generated at runtime (contain patient data)
+# Runtime data (may contain patient information)
+uploads/
+backup/
+logs/
 prescriptions/
 bills/
-backup/
 reports/
-logs/
 
 # macOS
 .DS_Store

@@ -1,7 +1,15 @@
-# Database settings (read by medical/utils.py using file handling)
+# Database settings (XAMPP MySQL)
 host=127.0.0.1
 port=3306
 user=root
 password=
 database=medical_db
-hospital_name=City Care Hospital
+
+# Optional: real email sending. Leave empty for demo mode
+# (emails/SMS are then written to logs/outbox.log).
+# Example for Gmail (needs an "App password"):
+# smtp_host=smtp.gmail.com
+# smtp_port=587
+# smtp_user=yourname@gmail.com
+# smtp_password=your-app-password
+# smtp_from=yourname@gmail.com
