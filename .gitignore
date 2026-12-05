@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Generated at runtime (contain patient data)
+prescriptions/
+bills/
+backup/
+reports/
+logs/
+
+# macOS
+.DS_Store

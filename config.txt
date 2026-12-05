@@ -1,0 +1,7 @@
+# Database settings (read by medical/utils.py using file handling)
+host=127.0.0.1
+port=3306
+user=root
+password=
+database=medical_db
+hospital_name=City Care Hospital
